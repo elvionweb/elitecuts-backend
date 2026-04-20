@@ -1,0 +1,26 @@
+{
+  "name": "elitecuts-server",
+  "version": "1.0.0",
+  "description": "Backend for EliteCuts MERN Application",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "seed": "node seed.js"
+  },
+  "dependencies": {
+    "bcryptjs": "latest",
+    "cors": "latest",
+    "dotenv": "latest",
+    "express": "latest",
+    "express-async-handler": "latest",
+    "jsonwebtoken": "latest",
+    "mongoose": "^9.4.1",
+    "nodemailer": "latest",
+    "uuid": "latest"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
