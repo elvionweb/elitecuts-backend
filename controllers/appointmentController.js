@@ -3,6 +3,7 @@ import asyncHandler from 'express-async-handler';
 import Appointment from '../models/Appointment.js';
 import LoyaltyPoints from '../models/LoyaltyPoints.js';
 import Waitlist from '../models/Waitlist.js';
+import GiftCard from '../models/GiftCard.js';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -83,7 +84,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
     // Gift Card Checking
     let usedGiftCardRef = null;
     if (giftCode) {
-        const giftCardDocument = await mongoose.model('GiftCard').findOne({ code: giftCode });
+        const giftCardDocument = await GiftCard.findOne({ code: giftCode });
         if (giftCardDocument && !giftCardDocument.used) {
             giftCardDocument.used = true;
             await giftCardDocument.save();
