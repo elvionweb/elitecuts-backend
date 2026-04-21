@@ -63,70 +63,86 @@ export const getAvailableSlots = asyncHandler(async (req, res) => {
 });
 
 export const createAppointment = asyncHandler(async (req, res) => {
-    const { clientName, phone, email, service, barber, date, timeSlot, giftCode } = req.body;
-
-    const queryDate = new Date(date);
-    const startOfDay = new Date(queryDate.setHours(0, 0, 0, 0));
-    const endOfDay = new Date(queryDate.setHours(23, 59, 59, 999));
-
-    const existingSlot = await Appointment.findOne({
-        barber,
-        timeSlot,
-        date: { $gte: startOfDay, $lte: endOfDay },
-        status: { $ne: 'cancelled' }
-    });
-
-    if (existingSlot) {
-        res.status(400);
-        throw new Error('Time slot is already booked for this barber');
-    }
-
-    // Gift Card Checking
-    let usedGiftCardRef = null;
-    if (giftCode) {
-        const giftCardDocument = await GiftCard.findOne({ code: giftCode });
-        if (giftCardDocument && !giftCardDocument.used) {
-            giftCardDocument.used = true;
-            await giftCardDocument.save();
-            usedGiftCardRef = giftCardDocument._id;
+    try {
+        if (mongoose.connection.readyState !== 1) {
+            return res.status(503).json({ success: false, message: 'Database connection is temporarily unavailable. Please try again later.' });
         }
-    }
 
-    const appointment = new Appointment({
-        clientName, phone, email, service, barber, date, timeSlot, status: 'confirmed', giftCardUsed: usedGiftCardRef
-    });
-    
-    const createdAppointment = await appointment.save();
+        const { clientName, phone, email, service, barber, date, timeSlot, giftCode } = req.body;
 
-
-
-    // Reward Loyalty Points if logged in
-    if (req.user) {
-        let loyaltyRecord = await LoyaltyPoints.findOne({ user: req.user._id });
-        if (!loyaltyRecord) {
-            loyaltyRecord = new LoyaltyPoints({ user: req.user._id, points: 10, history: [{ action: 'Booking', points: 10 }] });
-        } else {
-            loyaltyRecord.points += 10;
-            loyaltyRecord.history.push({ action: 'Booking', points: 10 });
+        if (!clientName || !phone || !email || !service || !barber || !date || !timeSlot) {
+            return res.status(400).json({ success: false, message: 'All booking fields are required.' });
         }
-        await loyaltyRecord.save();
+
+        const queryDate = new Date(date);
+        if (isNaN(queryDate.getTime())) {
+            return res.status(400).json({ success: false, message: 'Invalid date provided.' });
+        }
+
+        const startOfDay = new Date(queryDate.setHours(0, 0, 0, 0));
+        const endOfDay = new Date(queryDate.setHours(23, 59, 59, 999));
+
+        const existingSlot = await Appointment.findOne({
+            barber,
+            timeSlot,
+            date: { $gte: startOfDay, $lte: endOfDay },
+            status: { $ne: 'cancelled' }
+        });
+
+        if (existingSlot) {
+            return res.status(400).json({ success: false, message: 'Time slot is already booked for this barber' });
+        }
+
+        // Gift Card Checking
+        let usedGiftCardRef = null;
+        if (giftCode) {
+            const giftCardDocument = await GiftCard.findOne({ code: giftCode });
+            if (giftCardDocument && !giftCardDocument.used) {
+                giftCardDocument.used = true;
+                await giftCardDocument.save();
+                usedGiftCardRef = giftCardDocument._id;
+            } else {
+                return res.status(400).json({ success: false, message: 'Invalid or already used gift card code' });
+            }
+        }
+
+        const appointment = new Appointment({
+            clientName, phone, email, service, barber, date, timeSlot, status: 'confirmed', giftCardUsed: usedGiftCardRef
+        });
+        
+        const createdAppointment = await appointment.save();
+
+        // Reward Loyalty Points if logged in
+        if (req.user) {
+            let loyaltyRecord = await LoyaltyPoints.findOne({ user: req.user._id });
+            if (!loyaltyRecord) {
+                loyaltyRecord = new LoyaltyPoints({ user: req.user._id, points: 10, history: [{ action: 'Booking', points: 10 }] });
+            } else {
+                loyaltyRecord.points += 10;
+                loyaltyRecord.history.push({ action: 'Booking', points: 10 });
+            }
+            await loyaltyRecord.save();
+        }
+
+        await sendMailWrapper({
+            from: process.env.EMAIL_USER,
+            to: email,
+            subject: 'Booking Confirmation - EliteCuts',
+            html: `<h2>Booking Confirmed</h2>
+                   <p>Hi ${clientName}, your appointment is confirmed!</p>
+                   <ul>
+                       <li><strong>Date:</strong> ${new Date(date).toLocaleDateString()}</li>
+                       <li><strong>Time:</strong> ${timeSlot}</li>
+                       <li><strong>Barber:</strong> ${barber}</li>
+                   </ul>
+                   <p>Thanks for choosing EliteCuts!</p>`
+        });
+
+        res.status(201).json({ success: true, message: 'Booking confirmed successfully', data: createdAppointment });
+    } catch (error) {
+        console.error("Booking Error:", error);
+        res.status(500).json({ success: false, message: 'Failed to complete booking. Please try again later.', error: error.message });
     }
-
-    await sendMailWrapper({
-        from: process.env.EMAIL_USER,
-        to: email,
-        subject: 'Booking Confirmation - EliteCuts',
-        html: `<h2>Booking Confirmed</h2>
-               <p>Hi ${clientName}, your appointment is confirmed!</p>
-               <ul>
-                   <li><strong>Date:</strong> ${new Date(date).toLocaleDateString()}</li>
-                   <li><strong>Time:</strong> ${timeSlot}</li>
-                   <li><strong>Barber:</strong> ${barber}</li>
-               </ul>
-               <p>Thanks for choosing EliteCuts!</p>`
-    });
-
-    res.status(201).json(createdAppointment);
 });
 
 export const getUserAppointments = asyncHandler(async (req, res) => {
